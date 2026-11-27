@@ -41,7 +41,7 @@ import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../char
  * and the MCP Apps. Both `tools/list` paths
  * (the SDK's and `cachedToolListResponse`) send this list.
  */
-export function localDirectTools(): Tool[] {
+export function localDirectTools(): Array<Tool> {
   return [DOCS_TOOL, WHOAMI_TOOL, ...feedbackTools(), ...MCP_APP_TOOLS]
 }
 
@@ -88,6 +88,7 @@ export function registerForgeTools(
     const name = request.params.name
     const args = request.params.arguments ?? {}
     let result: CallToolResult | InputRequiredResult
+    const app = mcpAppNamed(name)
 
     try {
       if (name === DOCS_TOOL.name) {
@@ -102,8 +103,8 @@ export function registerForgeTools(
           : toolError(`Invalid arguments for tool ${name}: ${parsed.error.message}`)
       } else if (name === SUBMIT_FEEDBACK_TOOL.name && feedbackTools().length > 0) {
         result = await runSubmitFeedbackTool(args, 'direct', props)
-      } else if (mcpAppNamed(name)) {
-        result = await mcpAppNamed(name)!.call(args, { props, connection, scopeChallenge }, ctx)
+      } else if (app) {
+        result = await app.call(args, { props, connection, scopeChallenge }, ctx)
       } else {
         const sessionAccountId = autoResolvedAccountId(props)
         const plan = await forgeTools().plan(name, args, {

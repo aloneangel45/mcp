@@ -22,7 +22,9 @@ export interface MountOptions<Output extends z.ZodType> {
 }
 
 function applyTheme(mode: string | undefined) {
-  if (!mode) return
+  if (!mode) {
+    return
+  }
   document.documentElement.dataset.mode = mode
   document.documentElement.style.colorScheme = mode
 }
@@ -44,7 +46,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     disconnected: 'Could not connect to the host. The text result remains available.',
     ...options.copy
   }
-  const root = createRoot(document.getElementById('root')!)
+  const container = document.getElementById('root')
+  if (!container) {
+    throw new Error('MCP App HTML has no #root element')
+  }
+  const root = createRoot(container)
   const app = new App({ name: options.name, version: options.version ?? '1.0.0' }, {})
   const mounted: MountedApp = { app }
 

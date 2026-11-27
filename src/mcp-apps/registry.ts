@@ -4,20 +4,20 @@ import type { StaticResource } from '../skills/handlers'
 import type { AppContext, McpApp } from './define'
 import { workerDiagramApp } from '../worker-diagram/tool'
 
-const apps: McpApp[] = []
+const apps: Array<McpApp> = []
 apps.push(workerDiagramApp)
 // Each App adds its import above and one push here; nothing else in the server
 // changes. One statement per App, on either side of this comment, so Apps in
 // flight at once merge in any order. See `docs/mcp-apps.md`.
 
 /** Every MCP App this Worker serves, in listing order. */
-export const MCP_APPS: readonly McpApp[] = apps
+export const MCP_APPS: ReadonlyArray<McpApp> = apps
 
 /** The Apps' tools, for the direct tools' hand-written `tools/list`. */
-export const MCP_APP_TOOLS: readonly Tool[] = MCP_APPS.map((app) => app.tool)
+export const MCP_APP_TOOLS: ReadonlyArray<Tool> = MCP_APPS.map((app) => app.tool)
 
 /** The Apps' HTML, served next to the skills' files. */
-export const MCP_APP_RESOURCES: readonly StaticResource[] = MCP_APPS.map((app) => app.resource)
+export const MCP_APP_RESOURCES: ReadonlyArray<StaticResource> = MCP_APPS.map((app) => app.resource)
 
 const BY_NAME: ReadonlyMap<string, McpApp> = new Map(MCP_APPS.map((app) => [app.tool.name, app]))
 
@@ -37,7 +37,7 @@ export function mcpAppNamed(name: string): McpApp | undefined {
 export function registerMcpApps(
   server: McpServer,
   context: AppContext,
-  apps: readonly McpApp[] = MCP_APPS
+  apps: ReadonlyArray<McpApp> = MCP_APPS
 ): void {
   for (const app of apps) {
     const { name, title, description, annotations, _meta } = app.tool

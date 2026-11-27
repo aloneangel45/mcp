@@ -44,7 +44,7 @@ const GRAPHQL_PERMISSIONS = {
  * `src/tools/execute.ts`.
  */
 export function graphqlRefused(
-  messages: readonly string[],
+  messages: ReadonlyArray<string>,
   dataset: keyof typeof GRAPHQL_PERMISSIONS
 ): boolean {
   return dataset === 'zone'
@@ -56,14 +56,31 @@ export function graphqlRefused(
       )
 }
 
+/**
+ * A GraphQL response, as far as reading it needs: `data` is checked by the
+ * caller's schema. `errors` is often `null`; anything but a list of errors
+ * counts as none, and an error may lack a string message.
+ */
+const GraphqlEnvelope = z.object({
+  data: z.unknown().optional(),
+  errors: z.preprocess(
+    (errors) => (Array.isArray(errors) ? errors : undefined),
+    z.array(z.object({ message: z.unknown().optional() })).optional()
+  )
+})
+
+/** A JSON response body, read up to {@link MAX_READ_BYTES}. Callers parse it with a schema. */
+// oxlint-disable-next-line quality/no-unknown-returns -- Every caller parses the JSON body with its schema.
 async function readBounded(response: Response): Promise<unknown> {
-  const reader = response.body?.getReader()
-  const chunks: Uint8Array[] = []
+  const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = response.body?.getReader()
+  const chunks: Array<Uint8Array> = []
   let bytes = 0
-  if (reader)
+  if (reader) {
     for (;;) {
       const part = await reader.read()
-      if (part.done) break
+      if (part.done) {
+        break
+      }
       bytes += part.value.byteLength
       if (bytes > MAX_READ_BYTES) {
         await reader.cancel()
@@ -71,6 +88,7 @@ async function readBounded(response: Response): Promise<unknown> {
       }
       chunks.push(part.value)
     }
+  }
   const raw = new Uint8Array(bytes)
   let offset = 0
   for (const chunk of chunks) {
@@ -106,10 +124,18 @@ export interface ApiReader {
    */
   graphql<S extends z.ZodType>(
     query: string,
+    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Each query owns its variables; the reader only serializes them.
     variables: Record<string, unknown>,
     dataset: keyof typeof GRAPHQL_PERMISSIONS,
     schema: S
   ): Promise<z.output<S>>
+}
+
+/** A request this reader sends: only JSON headers, set here. */
+type ReadRequest = {
+  readonly method?: 'GET' | 'POST'
+  readonly headers?: Record<string, string>
+  readonly body?: string
 }
 
 /**
@@ -122,7 +148,7 @@ export interface ApiReader {
 export function apiReader(context: AppContext, signal: AbortSignal, caller: string): ApiReader {
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const basePath = new URL(base).pathname
-  const send = (path: string, init: RequestInit) =>
+  const send = (path: string, init: ReadRequest) =>
     fetchWithRetry(
       base + path,
       {
@@ -156,7 +182,9 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         [],
         { ...context, formatResult: truncateResponse }
       )
-      if (result.isError) throw new ApiReadError(result)
+      if (result.isError) {
+        throw new ApiReadError(result)
+      }
       return schema.parse(body)
     },
 
@@ -166,10 +194,14 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ query, variables })
       })
-      const body = (await readBounded(response)) as { data?: unknown; errors?: unknown }
-      const errors = Array.isArray(body?.errors) ? (body.errors as { message?: unknown }[]) : []
-      if (response.ok && body?.data != null) return schema.parse(body.data)
-      const messages = errors.map((e) => String(e.message ?? '')).filter(Boolean)
+      const body = GraphqlEnvelope.safeParse(await readBounded(response)).data
+      const errors = body?.errors ?? []
+      if (response.ok && body?.data !== null && body?.data !== undefined) {
+        return schema.parse(body.data)
+      }
+      const messages = errors.flatMap((e) =>
+        typeof e.message === 'string' && e.message ? [e.message] : []
+      )
       // The API answers a missing permission with 200 and `data: null`, as it
       // does a quota or a bad query, so only a permission message is a refusal.
       const refused = graphqlRefused(messages, dataset)
@@ -191,11 +223,11 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         authorization?.kind === 'missing' && authorization.scope
           ? context.scopeChallenge.require(authorization.scope)
           : undefined
-      throw new ApiReadError({
-        isError: true,
-        content: [{ type: 'text', text }],
-        ...(challenge ? { _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } } : {})
-      })
+      const result: CallToolResult = { isError: true, content: [{ type: 'text', text }] }
+      if (challenge) {
+        result._meta = { [WWW_AUTHENTICATE_META_KEY]: [challenge] }
+      }
+      throw new ApiReadError(result)
     }
   }
 }

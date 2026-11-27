@@ -76,6 +76,12 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
     : ctx.mcpReq.signal
 }
 
+/** A tool's input or output schema as clients list it: always a JSON Schema object. */
+function listedJsonSchema(schema: z.ZodType): Tool['inputSchema'] {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- An App's input and output are zod objects, so their JSON Schema is an object schema.
+  return z.toJSONSchema(schema) as Tool['inputSchema']
+}
+
 /**
  * Define an MCP App: a tool whose result an MCP Apps host renders with a
  * static HTML resource, and that clients without Apps read as JSON text and
@@ -99,8 +105,8 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     description: definition.description,
     annotations: definition.annotations,
     _meta: meta,
-    inputSchema: z.toJSONSchema(definition.input) as Tool['inputSchema'],
-    outputSchema: z.toJSONSchema(definition.output) as Tool['outputSchema']
+    inputSchema: listedJsonSchema(definition.input),
+    outputSchema: listedJsonSchema(definition.output)
   }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
@@ -118,7 +124,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     outputSchema: withCachedJsonSchema(definition.output),
     async call(args, context, ctx) {
       const parsed = definition.input.safeParse(args)
-      if (!parsed.success)
+      if (!parsed.success) {
         return {
           isError: true,
           content: [
@@ -128,10 +134,13 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
             }
           ]
         }
+      }
       const outcome = await definition.run(parsed.data, context, toolSignal(ctx))
       const meta = outcome.meta ? { _meta: outcome.meta } : {}
-      if (!outcome.ok)
+      if (!outcome.ok) {
         return { isError: true, content: [{ type: 'text', text: outcome.text }], ...meta }
+      }
+      // oxlint-disable-next-line quality/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion -- An App's output schema is a zod object, so its value is one.
       const value = definition.output.parse(outcome.value) as Record<string, unknown>
       return {
         content: [{ type: 'text', text: JSON.stringify(value) }],
