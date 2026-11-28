@@ -37,6 +37,7 @@ scripts/build-mcp-apps.ts   Vite + Tailwind single-file build for every App
 - **No network from the App.** Its CSP allows no connect or resource domains. Everything it renders comes from the tool result, and `mountMcpApp` refuses a result that fails the output schema.
 - **Bounded.** One read is at most 1 MB (`MAX_READ_BYTES`); collectors bound their own pagination and say what they skipped.
 - **Refusals are explained, not hidden.** `apiReader` throws `ApiReadError` with the same explanation and step-up `_meta` the direct tools give. A GraphQL error with no data is a refusal only when its message names the analytics permission; a quota or query error passes through as Cloudflare's message.
+- **The host's chrome, not ours.** Hosts draw the App's name, icon, frame and close button, so an App draws no logo (beyond a brand glyph inside an "Open in …" button), title row, outer ring or exit button. Declare the icon with `icons` (`CLOUDFLARE_ICONS` in `src/icons.ts`, also the server's icon) and ask for the host's frame with `resource.prefersBorder: true`. Style with the host's variables (`applyHostStyleVariables`, `applyHostFonts` from `@modelcontextprotocol/ext-apps`) with neutral fallbacks for hosts that send none, no bundled fonts, at most two text sizes, brand colour only on actions and charts, and 44 px taps on narrow or coarse-pointer screens. `src/worker-diagram/app/worker-diagram.css` is the worked example.
 - **Public repository.** Keep real customer prompts, account output and host screenshots out of it.
 
 ## Build and check

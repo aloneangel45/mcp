@@ -1,5 +1,6 @@
 import type {
   CallToolResult,
+  Icon,
   ServerContext,
   Tool,
   ToolAnnotations
@@ -49,6 +50,8 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
   /** When to call the tool, what it reads and what it doesn't prove. Hosts route on this. */
   readonly description: string
   readonly annotations: ToolAnnotations
+  /** The tool's icons, which hosts draw beside the App; an App never draws its own logo. */
+  readonly icons?: ReadonlyArray<Icon>
   readonly input: Input
   readonly output: Output
   readonly resource: {
@@ -57,6 +60,11 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
     readonly name: string
     /** The self-contained HTML `npm run app:build` generates. */
     readonly html: string
+    /**
+     * Ask the host to draw the App's frame (`_meta.ui.prefersBorder`), so the App draws no ring or
+     * card radius of its own. Omitted, the host decides.
+     */
+    readonly prefersBorder?: boolean
   }
   /** Collect the result. Reads must stop when `signal` aborts. */
   run(
@@ -97,7 +105,7 @@ function listedJsonSchema(schema: z.ZodType): Tool['inputSchema'] {
 export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType>(
   definition: McpAppDefinition<Input, Output>
 ): McpApp {
-  const { uri, name: resourceName, html } = definition.resource
+  const { uri, name: resourceName, html, prefersBorder } = definition.resource
   const meta = { ui: { resourceUri: uri }, 'ui/resourceUri': uri }
   const tool: Tool = {
     name: definition.name,
@@ -108,13 +116,18 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     inputSchema: listedJsonSchema(definition.input),
     outputSchema: listedJsonSchema(definition.output)
   }
+  if (definition.icons) {
+    tool.icons = [...definition.icons]
+  }
+  const csp = { connectDomains: [], resourceDomains: [] }
+  const ui = prefersBorder === undefined ? { csp } : { csp, prefersBorder }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
     content: {
       uri,
       mimeType: MCP_APP_MIME,
       text: html,
-      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } }
+      _meta: { ui }
     }
   }
   return {

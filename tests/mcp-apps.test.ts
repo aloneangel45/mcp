@@ -103,6 +103,37 @@ describe('defineMcpApp', () => {
     })
   })
 
+  it('declares icons and asks the host to draw the frame when the App says so', async () => {
+    const icons = [{ src: 'data:image/png;base64,AA==', mimeType: 'image/png', sizes: ['96x96'] }]
+    const framed = defineMcpApp({
+      name: 'framed_app',
+      title: 'Framed App',
+      description: 'Test fixture only.',
+      annotations: { readOnlyHint: true },
+      icons,
+      input: z.strictObject({}),
+      output: z.strictObject({ kind: z.literal('framed') }),
+      resource: {
+        uri: 'ui://cloudflare/framed.html',
+        name: 'Framed',
+        html: '<p>framed</p>',
+        prefersBorder: true
+      },
+      async run() {
+        return { ok: true, value: { kind: 'framed' as const } }
+      }
+    })
+    expect(framed.tool.icons).toEqual(icons)
+    expect(framed.resource.content._meta).toEqual({
+      ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true }
+    })
+    expect(fixture.tool).not.toHaveProperty('icons')
+
+    const client = await connected([framed])
+    const [listed] = (await client.listTools()).tools
+    expect(listed?.icons).toEqual(icons)
+  })
+
   it('lists in Code Mode with the same definition the direct tools send', async () => {
     const client = await connected()
     const listed = (await client.listTools()).tools
@@ -266,6 +297,18 @@ describe('MCP Apps in the worker', () => {
       ...names
     ])
     expect(localDirectTools().map((t) => t.name)).toEqual(['docs', 'whoami', ...names])
+  })
+
+  it('declares the Cloudflare icon for the server and the worker diagram, with a host-drawn frame', async () => {
+    const discover = (await parseMcpResult(
+      await exports.default.fetch(modernMcpRequest(TOKEN, 'server/discover'))
+    )) as unknown as { result: { _meta: Record<string, { icons?: { src: string }[] }> } }
+    const info = Object.values(discover.result._meta).find((v) => v && 'icons' in v)
+    expect(info?.icons?.[0]?.src).toMatch(/^data:image\/png;base64,/)
+
+    const diagram = MCP_APPS.find((app) => app.tool.name === 'workers_diagram')
+    expect(diagram?.tool.icons?.[0]?.mimeType).toBe('image/png')
+    expect(diagram?.resource.content._meta).toMatchObject({ ui: { prefersBorder: true } })
   })
 
   it('lists every registered App resource', async () => {

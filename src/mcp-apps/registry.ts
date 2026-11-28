@@ -40,12 +40,13 @@ export function registerMcpApps(
   apps: ReadonlyArray<McpApp> = MCP_APPS
 ): void {
   for (const app of apps) {
-    const { name, title, description, annotations, _meta } = app.tool
+    const { name, title, description, annotations, icons, _meta } = app.tool
     server.registerTool(
       name,
       {
         title,
         description,
+        icons,
         annotations: { ...annotations },
         _meta,
         inputSchema: app.inputSchema,
