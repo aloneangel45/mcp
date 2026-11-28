@@ -161,6 +161,59 @@ describe('defineMcpApp', () => {
     ])
   })
 
+  it('tells the model the user already sees the card, before the JSON, when the App says what to do', async () => {
+    // Arrange
+    const shown = defineMcpApp({
+      name: 'shown_app',
+      title: 'Shown App',
+      description: 'Test fixture only.',
+      annotations: { readOnlyHint: true },
+      input: z.strictObject({}),
+      output: z.strictObject({ kind: z.literal('shown') }),
+      resource: { uri: 'ui://cloudflare/shown.html', name: 'Shown', html: '<p>shown</p>' },
+      whenShown: "Don't redraw it.",
+      async run() {
+        return { ok: true, value: { kind: 'shown' as const } }
+      }
+    })
+    const call = (envelope?: Record<string, unknown>) =>
+      shown.call({}, context(), {
+        mcpReq: { signal: new AbortController().signal, envelope }
+      } as unknown as Parameters<typeof shown.call>[2])
+    const modern = (clientCapabilities: unknown) => ({
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientCapabilities': clientCapabilities
+    })
+    const json = { type: 'text', text: '{"kind":"shown"}' }
+
+    // Act
+    const rendering = await call(
+      modern({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [MCP_APP_MIME] } } })
+    )
+    const textOnly = await call(modern({}))
+    const legacy = await call()
+
+    // Assert
+    expect(rendering.content).toEqual([
+      {
+        type: 'text',
+        text: "The user already sees this result as the interactive Shown App card. Don't redraw it."
+      },
+      json
+    ])
+    expect(textOnly.content).toEqual([json])
+    expect(legacy.content).toEqual([
+      {
+        type: 'text',
+        text: "If this result is shown to the user as the interactive Shown App card, they already see it. Don't redraw it."
+      },
+      json
+    ])
+    expect(shown.resource.content._meta).toMatchObject({
+      'openai/widgetDescription': "Don't redraw it."
+    })
+  })
+
   it('refuses invalid arguments without calling the API', async () => {
     const result = await fixture.call({ prefix: 1 }, context(), {
       mcpReq: { signal: new AbortController().signal }

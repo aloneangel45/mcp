@@ -1,3 +1,7 @@
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  PROTOCOL_VERSION_META_KEY
+} from '@modelcontextprotocol/server'
 import type {
   CallToolResult,
   Icon,
@@ -66,6 +70,13 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
      */
     readonly prefersBorder?: boolean
   }
+  /**
+   * What the model should do because the user already sees the App, in one or two imperative
+   * sentences, such as "Don't redraw it." Models otherwise retell or redraw an App's data under
+   * the card. Sent first in a successful result's text, before the JSON, and as the resource's
+   * `openai/widgetDescription`, which ChatGPT shows the model when the card loads.
+   */
+  readonly whenShown?: string
   /** Collect the result. Reads must stop when `signal` aborts. */
   run(
     input: z.output<Input>,
@@ -82,6 +93,38 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
   return ctx.http?.req
     ? AbortSignal.any([ctx.mcpReq.signal, ctx.http.req.signal])
     : ctx.mcpReq.signal
+}
+
+/** The extension a client declares in its capabilities to render MCP Apps. */
+const UI_EXTENSION = 'io.modelcontextprotocol/ui'
+
+/**
+ * Whether the request's client renders MCP Apps, from the capabilities a 2026-07-28 request
+ * declares. 2025-era requests declare them only at `initialize`, which a stateless server never
+ * sees, so for them it is unknown.
+ */
+export function rendersApps(ctx: ServerContext): boolean | undefined {
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The SDK envelope is narrowed at the fields used here.
+  const envelope: Record<string, unknown> | undefined = ctx.mcpReq.envelope
+  if (typeof envelope?.[PROTOCOL_VERSION_META_KEY] !== 'string') {
+    return undefined
+  }
+  const declared = UiCapabilities.safeParse(envelope[CLIENT_CAPABILITIES_META_KEY])
+  return declared.success && declared.data.extensions[UI_EXTENSION].mimeTypes.includes(MCP_APP_MIME)
+}
+
+const UiCapabilities = z.object({
+  extensions: z.object({ [UI_EXTENSION]: z.object({ mimeTypes: z.array(z.string()) }) })
+})
+
+/** The note that comes before an App's JSON: said outright when the client renders Apps. */
+function shownNote(whenShown: string, title: string, rendered: boolean | undefined) {
+  if (rendered === false) {
+    return undefined
+  }
+  return rendered
+    ? `The user already sees this result as the interactive ${title} card. ${whenShown}`
+    : `If this result is shown to the user as the interactive ${title} card, they already see it. ${whenShown}`
 }
 
 /** A tool's input or output schema as clients list it: always a JSON Schema object. */
@@ -121,13 +164,14 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
   }
   const csp = { connectDomains: [], resourceDomains: [] }
   const ui = prefersBorder === undefined ? { csp } : { csp, prefersBorder }
+  const { whenShown } = definition
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
     content: {
       uri,
       mimeType: MCP_APP_MIME,
       text: html,
-      _meta: { ui }
+      _meta: whenShown ? { ui, 'openai/widgetDescription': whenShown } : { ui }
     }
   }
   return {
@@ -155,8 +199,12 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       }
       // oxlint-disable-next-line quality/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion -- An App's output schema is a zod object, so its value is one.
       const value = definition.output.parse(outcome.value) as Record<string, unknown>
+      const note = whenShown && shownNote(whenShown, definition.title, rendersApps(ctx))
       return {
-        content: [{ type: 'text', text: JSON.stringify(value) }],
+        content: [
+          ...(note ? [{ type: 'text' as const, text: note }] : []),
+          { type: 'text', text: JSON.stringify(value) }
+        ],
         structuredContent: value,
         ...meta
       }
